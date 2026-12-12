@@ -8,10 +8,10 @@ from fastapi.responses import JSONResponse
 from app.exceptions import AppError
 from app.routers import auth, projetos
 from app.seed import criar_admin_inicial
+from fastapi.openapi.utils import get_openapi
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("exoapi")
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -29,6 +29,32 @@ app = FastAPI(
 app.include_router(auth.router)
 app.include_router(projetos.router)
 
+def _openapi_sem_422():
+    """Gera a documentação sem o 422 padrão do FastAPI, já que a API responde 400."""
+    if app.openapi_schema:
+        return app.openapi_schema
+
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+    )
+
+    for operacoes in schema.get("paths", {}).values():
+        for operacao in operacoes.values():
+            if isinstance(operacao, dict):
+                operacao.get("responses", {}).pop("422", None)
+
+    esquemas = schema.get("components", {}).get("schemas", {})
+    esquemas.pop("HTTPValidationError", None)
+    esquemas.pop("ValidationError", None)
+
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = _openapi_sem_422
 
 @app.exception_handler(AppError)
 async def tratar_erro_aplicacao(request: Request, exc: AppError):
